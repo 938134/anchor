@@ -1,0 +1,43 @@
+name: build-run
+
+# 只在打 v* tag 或手动触发时构建,产出单文件自解压安装器 anchor-<ver>.run。
+# 注意:这里只负责"打包",不负责生成 hosts —— hosts 必须由境内出口(软路由/PVE)运行
+# anchor.sh 生成,境外 CI 无法判定国内可达性。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build .run installer
+        run: sh tools/make_run.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Verify archive contents
+        run: |
+          sh dist/anchor-*.run --target /tmp/anchor-verify --noexec
+          find /tmp/anchor-verify -type f | sort
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: anchor-run
+          path: |
+            dist/anchor-*.run
+            dist/anchor-*.run.sha256
+          if-no-files-found: error
+
+      # 打 tag (v*) 时附加到 GitHub Release
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/anchor-*.run
+            dist/anchor-*.run.sha256
+          generate_release_notes: true

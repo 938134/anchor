@@ -1,0 +1,11 @@
+# Anchor (锚定) 文件清单
+# 格式: <目标绝对路径> <权限> <源相对路径(相对 files/)>
+# 安装与卸载均以此为准; /etc/config/anchor 覆盖安装时不覆盖已有配置
+/usr/bin/anchor 755 usr/bin/anchor
+/etc/init.d/anchor 755 etc/init.d/anchor
+/etc/config/anchor 644 etc/config/anchor
+/usr/share/anchor/domains.txt 644 usr/share/anchor/domains.txt
+/www/cgi-bin/anchor 755 www/cgi-bin/anchor
+/www/luci-static/resources/view/anchor/status.js 644 www/luci-static/resources/view/anchor/status.js
+/usr/share/luci/menu.d/luci-app-anchor.json 644 usr/share/luci/menu.d/luci-app-anchor.json
+/usr/share/rpcd/acl.d/luci-app-anchor.json 644 usr/share/rpcd/acl.d/luci-app-anchor.json

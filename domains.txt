@@ -1,0 +1,16 @@
+api.themoviedb.org
+api.tmdb.org
+www.themoviedb.org
+api.thetvdb.com
+webservice.fanart.tv
+api.telegram.org
+qyapi.weixin.qq.com
+frodo.douban.com
+slack.com
+pypi.org
+github.com
+codeload.github.com
+api.github.com
+raw.githubusercontent.com
+image.tmdb.org
+images.tmdb.org
