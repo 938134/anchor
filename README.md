@@ -1,6 +1,6 @@
 # Anchor / 锚定
 
-境内出口实测 SNI 可达 IP，按国内段优先写入 `/usr/share/anchor/hosts`。与 AdGuard Home 无关。
+境内出口实测 SNI 可达 IP，按国内段优先写入 `/usr/share/anchor/hosts`，经 dnsmasq `addnhosts` 生效。与 AdGuard Home 无关。
 
 ## 安装
 
