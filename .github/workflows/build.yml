@@ -20,7 +20,7 @@ jobs:
 
       - name: Verify archive contents
         run: |
-          sh dist/anchor-*.run --target /tmp/anchor-verify --noexec
+          sudo sh dist/anchor-*.run --target /tmp/anchor-verify --noexec
           find /tmp/anchor-verify -type f | sort
 
       - name: Upload artifact
