@@ -1,10 +1,10 @@
 #!/bin/sh
 # Anchor (锚定) .run 自解压安装器 (uhttpd/LuCI 服务 + 探测脚本)
-# 用法:
-#   sh anchor.run             # 安装 / 覆盖升级(保留 /etc/config/anchor 与 hosts)
-#   sh anchor.run --check     # 只检查环境,不改任何文件
-#   sh anchor.run --uninstall # 卸载(保留配置与 hosts)
-#   sh anchor.run --purge     # 卸载并删除配置与 hosts
+# 用法(makeself 用 -- 分隔透传参数给本脚本):
+#   sh anchor.run                    # 安装 / 覆盖升级(保留 /etc/config/anchor 与 hosts)
+#   sh anchor.run -- --check-env     # 只检查环境,不改任何文件
+#   sh anchor.run -- --uninstall     # 卸载(保留配置与 hosts)
+#   sh anchor.run -- --purge         # 卸载并删除配置与 hosts
 # 与 AdGuard Home 完全无关;不依赖 opkg/apk 包管理器
 set -u
 
@@ -110,7 +110,7 @@ do_uninstall() {
 }
 
 case "$MODE" in
-	--check)
+	--check-env)
 		if check_env; then
 			info "环境检查通过(未改动任何文件)"
 			info "当前 UCI: $([ -f "$CONF" ] && echo "存在 $CONF" || echo '未安装')"
@@ -125,7 +125,7 @@ case "$MODE" in
 		do_install
 		;;
 	*)
-		err "未知参数: $MODE (支持 --check / --uninstall / --purge)"
+		err "未知参数: $MODE (支持 --check-env / --uninstall / --purge)"
 		exit 1
 		;;
 esac

@@ -17,22 +17,24 @@ iStore → 手动安装 / 离线安装 → 上传 `.run` 文件。
 # 先装唯一依赖 curl（25.12: apk -U add curl；24.10: opkg update && opkg install curl）
 apk -U add curl
 wget -O /tmp/anchor.run https://github.com/938134/anchor/releases/latest/download/anchor-0.1.0.run
-sh /tmp/anchor.run --check      # 只检查环境,不改任何文件
-sh /tmp/anchor.run              # 安装 / 覆盖升级(保留配置与 hosts)
+sh /tmp/anchor.run -- --check-env  # 只检查环境,不改任何文件
+sh /tmp/anchor.run                 # 安装 / 覆盖升级(保留配置与 hosts)
 ```
 
 装完浏览器打开 `http://<路由器IP>` → **服务 ▸ Anchor · 锚定**。
 
 | 命令 | 说明 |
 |---|---|
-| `sh anchor.run --check` | 只检查环境（uci / curl / 旧包冲突），不改文件 |
+| `sh anchor.run -- --check-env` | 只检查环境（uci / curl / 旧包冲突），不改文件 |
 | `sh anchor.run` | 安装或覆盖升级，保留 `/etc/config/anchor` 与 `/usr/share/anchor/hosts` |
-| `sh anchor.run --uninstall` | 按 `MANIFEST` 卸载，清 cron 与开机链接，**保留配置与 hosts** |
-| `sh anchor.run --purge` | 卸载并删除配置与 hosts |
+| `sh anchor.run -- --uninstall` | 按 `MANIFEST` 卸载，清 cron 与开机链接，**保留配置与 hosts** |
+| `sh anchor.run -- --purge` | 卸载并删除配置与 hosts |
+
+> `--` 是 makeself 的参数分隔符：其后的参数才传给内嵌 `install.sh`（`--check` 本身是 makeself 内置的归档校验参数）。
 
 `.run` 是 makeself 自解压包，不依赖包管理器，**一份文件通吃 24.10（opkg）/ 25.12（apk）与全架构**；解包查看内容：`sh anchor.run --target /tmp/anchor-inspect --noexec`。
 
-> ⚠️ 不要与旧 apk/ipk 包（`anchor` / `luci-app-anchor` / `check-hosts` / `luci-app-check-hosts`）并存：文件重叠会导致卸载错乱，安装器 `--check` 会检测并报错提示先卸载。
+> ⚠️ 不要与旧 apk/ipk 包（`anchor` / `luci-app-anchor` / `check-hosts` / `luci-app-check-hosts`）并存：文件重叠会导致卸载错乱，安装器 `--check-env` 会检测并报错提示先卸载。
 
 ## 页面功能
 
