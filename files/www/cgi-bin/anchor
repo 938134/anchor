@@ -55,7 +55,7 @@ status)
 
 run)
 	# 后台起探测,立即返回;状态与日志由 /tmp/anchor.* 驱动
-	( /etc/init.d/anchor run >/dev/null 2>&1 ) &
+	setsid /etc/init.d/anchor run >/dev/null 2>&1 < /dev/null &
 	printf '{"started":true}\n'
 	;;
 

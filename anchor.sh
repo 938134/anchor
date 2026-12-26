@@ -31,6 +31,8 @@ BASE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:-/usr/share/anchor/hosts}"
 SCORES="${SCORES:-3}"        # 每个候选 IP 连测次数(选稳定性,非单次最快)
 TM="${TM:-8}"                # 单次 HTTPS 握手超时(秒)
+PARALLEL="${PARALLEL:-8}"    # 同时探测的域名数(纯 IO 等待,并发不增加稳定性风险)
+MAXIPS="${MAXIPS:-4}"        # 单域名最多实测的候选 IP 数,防止尾部域名拖垮整轮
 LOG="${ANCHOR_LOG:-/tmp/anchor.log}"
 STATUS="${ANCHOR_STATUS:-/tmp/anchor.status}"
 
@@ -80,7 +82,8 @@ DOH_LIST="https://223.5.5.5/resolve https://doh.pub/dns-query https://dns.alidns
 # ---------- 临时文件(busybox 无 -t,统一用 ${TMPDIR:-/tmp} 前缀,兼容 OpenWrt 与 Debian) ----------
 TMPF=$(mktemp "${TMPDIR:-/tmp}/ghreb.XXXXXX") || exit 1
 KEEP=$(mktemp "${TMPDIR:-/tmp}/ghreb.XXXXXX") || exit 1
-PROBE=$(mktemp "${TMPDIR:-/tmp}/ghreb.XXXXXX") || exit 1
+WORK="${TMPDIR:-/tmp}/anchor.w.$$"
+mkdir -p "$WORK" || exit 1
 : > "$TMPF"
 
 # ---------- 初始化实时日志 ----------
@@ -133,6 +136,8 @@ probe() {
         if [ -n "$_code" ] && [ "$_code" != "000" ]; then
             _ok=$((_ok + 1))
             _sum=$(awk -v a="$_sum" -v b="$_t" 'BEGIN { print a + b }')
+        elif [ "$_ok" -eq 0 ] && [ "$_n" -ge 1 ]; then
+            break           # 连续两次超时,该 IP 判定不可达,不再耗第三次
         fi
         _n=$((_n + 1))
     done
@@ -158,39 +163,96 @@ pick() {
     }' "$1"
 }
 
-# ---------- 主循环 ----------
-log_line "开始探测 (输出: $OUT, 共 $TOTAL 个域名, 每 IP 连测 $SCORES 次, 国内段优先)"
+# ---------- 单域名探测(后台子进程,结果写独立文件,避免共享文件竞态) ----------
+# $WORK/d.<idx> 两行: 第 1 行日志,第 2 行 hosts 规则(可空)
+probe_domain() {
+    _pd_d="$1"; _pd_idx="$2"
+    _pd_probe="$WORK/p.$_pd_idx"
+    _pd_line=""; _pd_host=""
+    : > "$_pd_probe"
+    _pd_cand=$(resolve_ips "$_pd_d")
+    _pd_cn=$(cn_for_domain "$_pd_d")
+    [ -n "$_pd_cn" ] && _pd_cand="$_pd_cn $_pd_cand"
+    _pd_cand=$(printf '%s\n' $_pd_cand | awk -v m="$MAXIPS" 'NF && NR <= m { printf "%s ", $1 }')
+    [ -z "$_pd_cand" ] && _pd_line="DNSFAIL $_pd_d (DoH 未取到 A 记录)"
+    for _pd_ip in $_pd_cand; do
+        set -- $(probe "$_pd_d" "$_pd_ip")
+        printf '%s %s %s\n' "$1" "$2" "$_pd_ip" >> "$_pd_probe"
+    done
+    if [ -z "$_pd_line" ]; then
+        _pd_res=$(pick "$_pd_probe")
+        if [ -n "$_pd_res" ]; then
+            set -- $_pd_res
+            _pd_host=$(printf '%-20s %s\n' "$1" "$_pd_d")
+            _pd_line="OK   $_pd_d -> $1 ($4, $2/$SCORES, ${3}s)"
+        else
+            _pd_old=$(awk -v dd="$_pd_d" '$2 == dd { print $1; exit }' "$KEEP" 2>/dev/null)
+            if [ -n "$_pd_old" ]; then
+                _pd_host=$(printf '%-20s %s\n' "$_pd_old" "$_pd_d")
+                _pd_line="KEEP $_pd_d -> $_pd_old (本轮无可达 IP,沿用上次)"
+            else
+                _pd_line="MISS $_pd_d (无可达 IP,且无历史结果)"
+            fi
+        fi
+    fi
+    printf '%s\n%s\n' "$_pd_line" "$_pd_host" > "$WORK/d.$_pd_idx"
+    touch "$WORK/done.$_pd_idx"
+}
+
+# ---------- 汇总已完成的子任务(每完成一个即刷一行日志,保持实时进度) ----------
+collect_done() {
+    _cd_n=0
+    _cd_j=1
+    while [ "$_cd_j" -le "$_idx" ]; do
+        if [ -f "$WORK/done.$_cd_j" ] && [ ! -f "$WORK/out.$_cd_j" ]; then
+            _cd_d=$(sed -n "${_cd_j}p" "$WORK/domains")
+            _cd_line=$(sed -n '1p' "$WORK/d.$_cd_j" 2>/dev/null)
+            _cd_host=$(sed -n '2p' "$WORK/d.$_cd_j" 2>/dev/null)
+            [ -n "$_cd_line" ] || _cd_line="MISS $_cd_d (本轮中断)"
+            log_line "$_cd_line"
+            case "$_cd_line" in
+                "OK "*) _ok=$((_ok + 1)) ;;
+            esac
+            [ -n "$_cd_host" ] && printf '%s\n' "$_cd_host" >> "$TMPF"
+            _done=$((_done + 1))
+            printf 'running %s %s\n' "$_done" "$TOTAL" > "$STATUS"
+            touch "$WORK/out.$_cd_j"
+            _cd_n=$((_cd_n + 1))
+        fi
+        _cd_j=$((_cd_j + 1))
+    done
+}
+
+wait_batch() {
+    _wb_target=$1
+    _wb_got=0
+    _wb_t=0
+    while [ "$_wb_got" -lt "$_wb_target" ] && [ "$_wb_t" -lt 300 ]; do
+        collect_done
+        _wb_got=$((_wb_got + _cd_n))
+        [ "$_wb_got" -ge "$_wb_target" ] && break
+        sleep 1
+        _wb_t=$((_wb_t + 1))
+    done
+}
+
+# ---------- 主循环:并发上限 PARALLEL,完成一个汇总一个 ----------
+printf '%s\n' $DOMAINS > "$WORK/domains"
+log_line "开始探测 (输出: $OUT, 共 $TOTAL 个域名, 并发 $PARALLEL, 每 IP 连测 $SCORES 次, 国内段优先)"
+_idx=0
+_batch=0
 _done=0
 _ok=0
 for d in $DOMAINS; do
-    : > "$PROBE"
-    _cand=$(resolve_ips "$d")
-    _cn=$(cn_for_domain "$d")
-    [ -n "$_cn" ] && _cand="${_cand} ${_cn}"
-    [ -z "$_cand" ] && log_line "DNSFAIL $d (DoH 未取到 A 记录)"
-    for ip in $_cand; do
-        set -- $(probe "$d" "$ip")
-        printf '%s %s %s\n' "$1" "$2" "$ip" >> "$PROBE"
-    done
-    _res=$(pick "$PROBE")
-    if [ -n "$_res" ]; then
-        set -- $_res
-        _best=$1; _bestok=$2; _bestsum=$3; _src=$4
-        printf '%-20s %s\n' "$_best" "$d" >> "$TMPF"
-        _ok=$((_ok + 1))
-        log_line "OK   $d -> $_best ($_src, $_bestok/$SCORES, ${_bestsum}s)"
-    else
-        _old=$(awk -v dd="$d" '$2 == dd { print $1; exit }' "$KEEP" 2>/dev/null)
-        if [ -n "$_old" ]; then
-            printf '%-20s %s\n' "$_old" "$d" >> "$TMPF"
-            log_line "KEEP $d -> $_old (本轮无可达 IP,沿用上次)"
-        else
-            log_line "MISS $d (无可达 IP,且无历史结果)"
-        fi
+    _idx=$((_idx + 1))
+    probe_domain "$d" "$_idx" &
+    _batch=$((_batch + 1))
+    if [ "$_batch" -ge "$PARALLEL" ]; then
+        wait_batch "$_batch"
+        _batch=0
     fi
-    _done=$((_done + 1))
-    printf 'running %s %s\n' "$_done" "$TOTAL" > "$STATUS"
 done
+[ "$_batch" -gt 0 ] && wait_batch "$_batch"
 
 # ---------- 写出 ----------
 mkdir -p "$(dirname "$OUT")" 2>/dev/null
@@ -210,5 +272,5 @@ _pid=$(pidof dnsmasq 2>/dev/null)
 [ -n "$_pid" ] && kill -HUP $_pid 2>/dev/null || true
 
 printf 'done %s %s\n' "$_ok" "$TOTAL" > "$STATUS"
-rm -f "$TMPF" "$KEEP" "$PROBE"
+rm -rf "$WORK" "$TMPF" "$KEEP"
 exit 0
