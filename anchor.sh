@@ -38,13 +38,17 @@ STATUS="${ANCHOR_STATUS:-/tmp/anchor.status}"
 # 页面只暴露 domains 与 schedule;output/scores/timeout 保留为高级覆盖项(默认内置)
 DOMAINS=""
 if [ -r /etc/config/anchor ] && command -v uci >/dev/null 2>&1; then
-    _i=0
-    while :; do
-        _d=$(uci -q get "anchor.main.domains[$_i]" 2>/dev/null)
-        [ -z "$_d" ] && break
-        DOMAINS="$DOMAINS$_d "
-        _i=$((_i + 1))
-    done
+    # 25.12 的 uci 一次返回空格分隔的完整列表;逐个 [i] 索引在新版返回空
+    DOMAINS=$(uci -q get anchor.main.domains 2>/dev/null)
+    if [ -z "$DOMAINS" ]; then
+        _i=0
+        while :; do
+            _d=$(uci -q get "anchor.main.domains[$_i]" 2>/dev/null)
+            [ -z "$_d" ] && break
+            DOMAINS="$DOMAINS$_d "
+            _i=$((_i + 1))
+        done
+    fi
     _o=$(uci -q get anchor.main.output 2>/dev/null); [ -n "$_o" ] && OUT="$_o"
     _s=$(uci -q get anchor.main.scores  2>/dev/null); [ -n "$_s" ] && SCORES="$_s"
     _t=$(uci -q get anchor.main.timeout 2>/dev/null); [ -n "$_t" ] && TM="$_t"
@@ -200,6 +204,10 @@ if [ -s "$TMPF" ]; then
 else
     log_line "完成 0/$TOTAL 可达 · 未写出(无有效规则)"
 fi
+
+# 若上游 dnsmasq 已通过 addnhosts 引入本文件,发 HUP 让其热重载
+_pid=$(pidof dnsmasq 2>/dev/null)
+[ -n "$_pid" ] && kill -HUP $_pid 2>/dev/null || true
 
 printf 'done %s %s\n' "$_ok" "$TOTAL" > "$STATUS"
 rm -f "$TMPF" "$KEEP" "$PROBE"

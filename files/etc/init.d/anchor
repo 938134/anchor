@@ -5,7 +5,8 @@
 
 START=95
 STOP=10
-USE_PROCD=0
+# 不设 USE_PROCD:rc.common 里 [ -n "$USE_PROCD" ] 对 "0" 也为真,会走 procd 分支
+# 并覆盖自定义的 start(),导致 setup_cron 从不执行
 
 EXTRA_COMMANDS="run"
 EXTRA_HELP="  run  立即执行一次探测"

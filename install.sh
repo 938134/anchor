@@ -58,6 +58,26 @@ restart_services() {
 	/etc/init.d/uhttpd restart >/dev/null 2>&1 || true
 }
 
+# 让上游 dnsmasq 读取 $HOSTS(不碰 ADG 配置);anchor 写完 hosts 后会 HUP 热重载
+wire_dnsmasq() {
+	command -v uci >/dev/null 2>&1 || return 0
+	[ -f /etc/config/dhcp ] || return 0
+	case " $(uci -q get dhcp.@dnsmasq[0].addnhosts 2>/dev/null) " in
+		*" $HOSTS "*) return 0 ;;
+	esac
+	uci -q add_list "dhcp.@dnsmasq[0].addnhosts=$HOSTS" 2>/dev/null || return 0
+	uci -q commit dhcp 2>/dev/null || true
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+}
+
+unwire_dnsmasq() {
+	command -v uci >/dev/null 2>&1 || return 0
+	[ -f /etc/config/dhcp ] || return 0
+	uci -q del_list "dhcp.@dnsmasq[0].addnhosts=$HOSTS" 2>/dev/null || return 0
+	uci -q commit dhcp 2>/dev/null || true
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+}
+
 do_install() {
 	check_env || exit 1
 	info "安装 Anchor (目标: OpenWrt / iStoreOS, 无包管理器依赖)"
@@ -74,11 +94,16 @@ do_install() {
 	done < "$MANIFEST"
 
 	mkdir -p "$DATA_DIR" 2>/dev/null || true
+	wire_dnsmasq
 	/etc/init.d/anchor enable >/dev/null 2>&1 || true
 	/etc/init.d/anchor start >/dev/null 2>&1 || true
 	restart_services
 	info "已落盘并注册定时周期;后台启动首次探测..."
-	( /etc/init.d/anchor run >/dev/null 2>&1 ) &
+	if command -v setsid >/dev/null 2>&1; then
+		setsid /etc/init.d/anchor run </dev/null >/dev/null 2>&1 &
+	else
+		( /etc/init.d/anchor run </dev/null >/dev/null 2>&1 ) &
+	fi
 	info "完成: 浏览器打开 http://<路由器IP> → 服务 ▸ Anchor · 锚定"
 }
 
@@ -99,6 +124,7 @@ do_uninstall() {
 			rm -f "$dst" 2>/dev/null || true
 		done < "$MANIFEST"
 	fi
+	unwire_dnsmasq
 	if [ "$_purge" -eq 1 ]; then
 		rm -f "$CONF" "$HOSTS"
 		rmdir "$DATA_DIR" 2>/dev/null || true
