@@ -43,4 +43,5 @@ jobs:
           files: |
             dist/anchor-*.run
             dist/anchor-*.run.sha256
+          overwrite_files: true
           generate_release_notes: true
