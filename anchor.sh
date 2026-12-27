@@ -135,11 +135,13 @@ probe() {
             -w '%{http_code} %{time_total}' "https://$_d" 2>/dev/null)
         _code=${_r%% *}
         _t=${_r##* }
-        if [ -n "$_code" ] && [ "$_code" != "000" ]; then
+        # 只认 2xx/3xx 为可用:GitHub 共享 CN egress 常返回 403(rate limit/WAF),
+        # 握手成功但内容不可用,不能当作"可达";000=GFW 拦截,4xx/5xx=服务端拒绝
+        if [ -n "$_code" ] && [ "$_code" -ge 200 ] && [ "$_code" -lt 400 ]; then
             _ok=$((_ok + 1))
             _sum=$(awk -v a="$_sum" -v b="$_t" 'BEGIN { print a + b }')
         elif [ "$_ok" -eq 0 ] && [ "$_n" -ge 1 ]; then
-            break           # 连续两次超时,该 IP 判定不可达,不再耗第三次
+            break           # 连续两次非可用响应,该 IP 判定不可用,不再耗第三次
         fi
         _n=$((_n + 1))
     done
