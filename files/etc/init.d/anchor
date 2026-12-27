@@ -23,6 +23,7 @@ run() {
 # 按 UCI schedule 生成 crontab 行;manual 则不注册
 cron_expr() {
 	case "$(uci_get anchor.main.schedule)" in
+		hourly) printf '0 * * * *' ;;
 		6h)     printf '0 */6 * * *' ;;
 		12h)    printf '0 */12 * * *' ;;
 		daily)  printf '0 6 * * *' ;;

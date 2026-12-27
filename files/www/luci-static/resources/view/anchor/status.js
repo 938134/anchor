@@ -52,7 +52,7 @@ const STYLE = {
 };
 
 const SCHEDULE_TEXT = {
-	'6h': '每 6 小时', '12h': '每 12 小时',
+	'hourly': '每小时', '6h': '每 6 小时', '12h': '每 12 小时',
 	'daily': '每天 06:00', 'weekly': '每周', 'manual': '仅手动'
 };
 
@@ -182,6 +182,7 @@ return view.extend({
 		}, this.cfgDomains.join('\n'));
 
 		const opts = [
+			['hourly', '每小时'],
 			['6h', '每 6 小时'],
 			['12h', '每 12 小时'],
 			['daily', '每天 06:00'],

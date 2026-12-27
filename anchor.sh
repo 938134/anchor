@@ -32,7 +32,7 @@ OUT="${1:-/usr/share/anchor/hosts}"
 SCORES="${SCORES:-3}"        # 每个候选 IP 连测次数(选稳定性,非单次最快)
 TM="${TM:-8}"                # 单次 HTTPS 握手超时(秒)
 PARALLEL="${PARALLEL:-8}"    # 同时探测的域名数(纯 IO 等待,并发不增加稳定性风险)
-MAXIPS="${MAXIPS:-4}"        # 单域名最多实测的候选 IP 数,防止尾部域名拖垮整轮
+MAXIPS="${MAXIPS:-6}"        # 单域名最多实测的候选 IP 数(CN 池优先,防尾部域名拖垮整轮)
 LOG="${ANCHOR_LOG:-/tmp/anchor.log}"
 STATUS="${ANCHOR_STATUS:-/tmp/anchor.status}"
 
@@ -97,14 +97,16 @@ log_line() {
 # ---------- 读取上一轮结果(回退用) ----------
 [ -f "$OUT" ] && grep -v '^#' "$OUT" 2>/dev/null | grep -v '^[[:space:]]*$' > "$KEEP"
 
-# ---------- 已知国内段(实测确证,直测补充) ----------
-# 境外 DoH 返回的池里不含国内段,故对确证域名直接补测国内段 IP,保证"国内段优先"有候选。
-# 这些 IP 均经境内多次实测 200/301 稳定可达(20.205.243.x 为 GitHub 中国节点段)。
+# ---------- 已知国内段(GitHub 中国节点段,整段候选池) ----------
+# 境外 DoH 返回的池里不含国内段,故对确证域名直接补测国内段,保证"国内段优先"有候选。
+# 关键:20.205.243.x 是整段共享的 CN edge 池,GFW 按 IP 窗口性阻断——实测同一时刻
+# .166 被黑洞(HTTP 000)而 .165/.167 TLS 握手成功(HTTP 400/403)。因此必须给整段候选,
+# 交给 probe+pick 选"当前实际可达"的那个;写死单一 IP 会在窗口切换时彻底失效。
+CN_POOL="20.205.243.164 20.205.243.165 20.205.243.166 20.205.243.167
+20.205.243.168 20.205.243.169 20.205.243.170 20.205.243.171"
 cn_for_domain() {
     case "$1" in
-        github.com)        printf '%s' "20.205.243.166" ;;
-        api.github.com)    printf '%s' "20.205.243.168" ;;
-        codeload.github.com) printf '%s' "20.205.243.165" ;;
+        github.com|api.github.com|codeload.github.com) printf '%s' "$CN_POOL" ;;
         *)                 printf '%s' "" ;;
     esac
 }
